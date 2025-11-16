@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WriteWise – Teacher Tools</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="/static/favicon.ico" />
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 24px; max-width: 1000px; }
+    h1 { margin-bottom: 8px; }
+    .row { display: grid; grid-template-columns: 1fr; gap: 12px; margin-bottom: 18px; }
+    @media (min-width: 900px) { .two { grid-template-columns: 1fr 1fr; } }
+    textarea { width: 100%; min-height: 140px; padding: 10px; }
+    button { padding: 10px 14px; cursor: pointer; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 14px; }
+    .out { white-space: pre-wrap; background: #fafafa; border: 1px dashed #ccc; padding: 10px; border-radius: 6px; }
+    .muted { color: #666; font-size: 0.9rem; }
+    .grid-3 { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 900px) { .grid-3 { grid-template-columns: repeat(3, 1fr); } }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  </style>
+</head>
+<body>
+  <h1>WriteWise</h1>
+  <p class="muted">Upload a lesson or paste text, then use Explain, Vocabulary, Writing Prompts, Evaluate, or Dictate.</p>
+
+  <div class="card">
+    <div class="actions" style="align-items:center;">
+      <input type="file" id="fileInput" accept=".pdf,.docx,.txt" />
+      <button id="btnUpload">Extract Text</button>
+      <span class="muted">Supported: PDF, DOCX, TXT</span>
+    </div>
+    <div class="row">
+      <textarea id="lessonText" placeholder="Paste or extract your lesson text here..."></textarea>
+    </div>
+    <div class="actions">
+      <button id="btnExplain">Explain</button>
+      <button id="btnVocab">Vocabulary</button>
+      <button id="btnPrompts">Writing Prompts</button>
+      <button id="btnDictate">Dictate (Text → MP3)</button>
+    </div>
+  </div>
+
+  <div class="row two">
+    <div class="card">
+      <h3>Explanation</h3>
+      <div id="outExplain" class="out"></div>
+    </div>
+    <div class="card">
+      <h3>Vocabulary</h3>
+      <div id="outVocab" class="out"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Writing Prompts</h3>
+    <div id="outPrompts" class="out"></div>
+  </div>
+
+  <div class="card">
+    <h3>Evaluate Student Writing</h3>
+    <div class="grid-3">
+      <textarea id="evalLesson" placeholder="Lesson (context)"></textarea>
+      <textarea id="evalPrompt" placeholder="Prompt shown to student"></textarea>
+      <textarea id="evalStudent" placeholder="Student's writing"></textarea>
+    </div>
+    <div class="actions" style="margin-top:10px;">
+      <button id="btnEvaluate">Evaluate</button>
+    </div>
+    <div id="outEval" class="out" style="margin-top:10px;"></div>
+  </div>
+
+  <div class="card">
+    <h3>Audio Preview</h3>
+    <audio id="audio" controls></audio>
+  </div>
+
+  <script>
+    const $ = (sel) => document.querySelector(sel);
+    const lessonText = $("#lessonText");
+    const outExplain = $("#outExplain");
+    const outVocab = $("#outVocab");
+    const outPrompts = $("#outPrompts");
+    const outEval = $("#outEval");
+    const audio = $("#audio");
+
+    function setLoading(el, loading) {
+      el.textContent = loading ? "Loading..." : "";
+      if (!loading && !el.textContent) el.textContent = "";
+    }
+
+    async function postForm(url, dataObj) {
+      const fd = new FormData();
+      for (const [k,v] of Object.entries(dataObj)) fd.append(k, v);
+      const res = await fetch(url, { method: "POST", body: fd });
+      if (!res.ok) {
+        const text = await res.text().catch(()=>"");
+        throw new Error(`HTTP ${res.status}: ${text}`);
+      }
+      return res.json();
+    }
+
+    // Upload → extract text
+    $("#btnUpload").addEventListener("click", async () => {
+      const f = $("#fileInput").files[0];
+      if (!f) { alert("Choose a file first."); return; }
+      const fd = new FormData();
+      fd.append("file", f);
+      try {
+        setLoading(outExplain, true);
+        const res = await fetch("http://localhost:8000/upload/", { method: "POST", body: fd });
+        const data = await res.json();
+        lessonText.value = (data.text || "").trim();
+        outExplain.textContent = "Text extracted. Now try Explain/Vocabulary/Prompts.";
+      } catch (e) {
+        outExplain.textContent = "Upload failed: " + e.message;
+      }
+    });
+
+    // Explain
+    $("#btnExplain").addEventListener("click", async () => {
+      try {
+        setLoading(outExplain, true);
+        const data = await postForm("http://localhost:8000/explain/", { text: lessonText.value });
+        console.log("This is data")
+        console.log(data)
+        outExplain.innerText = data.explanation || "(no response)";
+      } catch (e) {
+        outExplain.textContent = "Explain failed: " + e.message;
+      }
+    });
+
+    // Vocabulary
+    $("#btnVocab").addEventListener("click", async () => {
+      try {
+        setLoading(outVocab, true);
+        const data = await postForm("http://localhost:8000/vocabulary/", { text: lessonText.value });
+        outVocab.textContent = data.vocabulary || "(no response)";
+      } catch (e) {
+        outVocab.textContent = "Vocabulary failed: " + e.message;
+      } 
+    });
+
+    // Writing Prompts
+    $("#btnPrompts").addEventListener("click", async () => {
+      try {
+        setLoading(outPrompts, true);
+        const data = await postForm("http://localhost:8000/writing-prompts/", { text: lessonText.value });
+        outPrompts.textContent = data.prompts || "(no response)";
+      } catch (e) {
+        outPrompts.textContent = "Prompts failed: " + e.message;
+      }
+    });
+
+    // Evaluate
+    $("#btnEvaluate").addEventListener("click", async () => {
+      try {
+        setLoading(outEval, true);
+        const data = await postForm("/evaluate/", {
+          lesson: $("#evalLesson").value,
+          prompt_text: $("#evalPrompt").value,
+          student_text: $("#evalStudent").value
+        });
+        outEval.textContent = data.feedback || "(no response)";
+      } catch (e) {
+        outEval.textContent = "Evaluate failed: " + e.message;
+      }
+    });
+
+    // Dictate (TTS)
+    $("#btnDictate").addEventListener("click", async () => {
+      try {
+        const data = await postForm("/dictate/", { text: lessonText.value });
+        audio.src = data.audio_url;  // e.g. /static/lesson_audio_....mp3
+        audio.load();
+        audio.play().catch(()=>{ /* ignore autoplay block */ });
+      } catch (e) {
+        alert("Dictate failed: " + e.message);
+      }
+    });
+  </script>
+</body>
+</html>
